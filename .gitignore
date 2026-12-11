@@ -16,6 +16,7 @@
 .env.local
 
 # IDE / OS files
+.vscode/
 .DS_Store
 Thumbs.db
 
