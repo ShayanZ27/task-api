@@ -9,7 +9,7 @@ var ErrNotFound = errors.New("task not found")
 
 type Task struct {
 	ID          int          `json:"id"`
-	OwnerID		string		 `json:"owner_id`
+	OwnerID		string		 `json:"owner_id"`
 	Title       string		 `json:"title"`
 	Done        bool		 `json:"done"`
 	CreatedAt   time.Time	 `json:"created_at"`
