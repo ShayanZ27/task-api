@@ -6,15 +6,16 @@ import (
 	"net/http"
 	"strconv"
 	"strings"
+	"log"
 	"tasks-apis/internal/auth"
 	"tasks-apis/internal/httpx"
 )
 
 type Handler struct {
-	store *Store
+	store TaskStore
 }
 
-func NewHandler(s *Store) *Handler {
+func NewHandler(s TaskStore) *Handler {
 	return &Handler{store: s}
 }
 
@@ -41,7 +42,13 @@ func (h *Handler) CreateTask(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	data := h.store.Create(u.ID, title)
+	data, err := h.store.Create(r.Context(), u.ID, title)
+	if err != nil {
+		log.Printf("CreateTask error: %v", err)
+		httpx.WriteError(w, http.StatusInternalServerError, "internal server error")
+		return
+	}
+
 	httpx.WriteJSON(w, http.StatusCreated, data)
 }
 
@@ -60,7 +67,13 @@ func (h *Handler) ListTasks(w http.ResponseWriter, r *http.Request) {
 
 	filter.Search = strings.TrimSpace(q.Get("search"))
 
-	tasks := h.store.List(filter)
+	tasks, err := h.store.List(r.Context(), filter)
+	if err != nil {
+		log.Printf("ListTasks error: %v", err)
+		httpx.WriteError(w, http.StatusInternalServerError, "internal server error")
+		return
+	}
+
 	httpx.WriteJSON(w, http.StatusOK, tasks)
 }
 
@@ -71,12 +84,16 @@ func (h *Handler) GetTask(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	t, err := h.store.GetByID(id)
-
+	t, err := h.store.GetByID(r.Context(), id)
 	if errors.Is(err, ErrNotFound) {
 		httpx.WriteError(w, http.StatusNotFound, ErrNotFound.Error())
 		return
 	} 
+	if err != nil {
+		log.Printf("GetTask(%d) error: %v", id, err)
+		httpx.WriteError(w, http.StatusInternalServerError, "internal server error")
+		return
+	}
 
 	httpx.WriteJSON(w, http.StatusOK, t)
 }
@@ -94,9 +111,14 @@ func (h *Handler) UpdateTask(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	t, err := h.store.GetByID(id)
+	t, err := h.store.GetByID(r.Context(), id)
 	if errors.Is(err, ErrNotFound) {
 		httpx.WriteError(w, http.StatusNotFound, ErrNotFound.Error())
+		return
+	}
+	if err != nil {
+		log.Printf("UpdateTask(%d) error: %v", id, err)
+		httpx.WriteError(w, http.StatusInternalServerError, "internal server error")
 		return
 	}
 
@@ -124,9 +146,14 @@ func (h *Handler) UpdateTask(w http.ResponseWriter, r *http.Request) {
 		req.Title = &title
 	}
 
-	t, err = h.store.Update(id, req)
+	t, err = h.store.Update(r.Context(), id, req)
 	if errors.Is(err, ErrNotFound) {
 		httpx.WriteError(w, http.StatusNotFound, ErrNotFound.Error())
+		return
+	}
+	if err != nil {
+		log.Printf("UpdateTask(%d) error: %v", id, err)
+		httpx.WriteError(w, http.StatusInternalServerError, "internal server error")
 		return
 	}
 
@@ -146,9 +173,14 @@ func (h *Handler) DeleteTask(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	t, err := h.store.GetByID(id)
+	t, err := h.store.GetByID(r.Context(), id)
 	if errors.Is(err, ErrNotFound) {
 		httpx.WriteError(w, http.StatusNotFound, ErrNotFound.Error())
+		return
+	}
+	if err != nil {
+		log.Printf("DeleteTask(%d) error: %v", id, err)
+		httpx.WriteError(w, http.StatusInternalServerError, "internal server error")
 		return
 	}
 
@@ -157,9 +189,14 @@ func (h *Handler) DeleteTask(w http.ResponseWriter, r *http.Request) {
     	return
 	}
 
-	err = h.store.Delete(id)
+	err = h.store.Delete(r.Context(), id)
 	if errors.Is(err, ErrNotFound) {
 		httpx.WriteError(w, http.StatusNotFound, ErrNotFound.Error())
+		return
+	}
+	if err != nil {
+		log.Printf("DeleteTask(%d) error: %v", id, err)
+		httpx.WriteError(w, http.StatusInternalServerError, "internal server error")
 		return
 	}
 

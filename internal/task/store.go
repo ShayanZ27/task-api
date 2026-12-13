@@ -5,6 +5,7 @@ import (
 	"strings"
 	"sync"
 	"time"
+	"context"
 )
 
 type Store struct {
@@ -20,7 +21,7 @@ func NewStore() *Store {
 	}
 }
 
-func (s *Store) Create(ownerID, title string) Task {
+func (s *Store) Create(ctx context.Context, ownerID, title string) (Task, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 
@@ -35,10 +36,10 @@ func (s *Store) Create(ownerID, title string) Task {
 	s.tasks[t.ID] = t
 	s.nextID++
 
-	return t
+	return t, nil
 }
 
-func (s *Store) List(filter ListFilter) []Task {
+func (s *Store) List(ctx context.Context, filter ListFilter) ([]Task, error) {
 	s.mu.RLock()
 	defer s.mu.RUnlock()
 
@@ -55,10 +56,10 @@ func (s *Store) List(filter ListFilter) []Task {
 		list = append(list, t)
 	}
 
-	return list
+	return list, nil
 }
 
-func (s *Store) GetByID(id int) (Task, error) {
+func (s *Store) GetByID(ctx context.Context, id int) (Task, error) {
 	s.mu.RLock()
 	defer s.mu.RUnlock()
 
@@ -71,7 +72,7 @@ func (s *Store) GetByID(id int) (Task, error) {
 	return t, nil
 }
 
-func (s *Store) Update(id int, req UpdateTaskReq) (Task, error) {
+func (s *Store) Update(ctx context.Context, id int, req UpdateTaskReq) (Task, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 
@@ -92,7 +93,7 @@ func (s *Store) Update(id int, req UpdateTaskReq) (Task, error) {
 	return t, nil
 }
 
-func (s *Store) Delete(id int) error {
+func (s *Store) Delete(ctx context.Context, id int) error {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 

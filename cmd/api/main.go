@@ -1,12 +1,17 @@
 package main
 
 import (
+	"context"
 	"fmt"
 	"log"
 	"net/http"
+	"os"
 	"tasks-apis/internal/auth"
 	"tasks-apis/internal/task"
 	"time"
+
+	"github.com/jackc/pgx/v5/pgxpool"
+	"github.com/joho/godotenv"
 )
 
 func loggingMiddleware(next http.Handler) http.Handler {
@@ -19,7 +24,28 @@ func loggingMiddleware(next http.Handler) http.Handler {
 }
 
 func main() {
-	store := task.NewStore()
+	_ = godotenv.Load()
+	dbURL := os.Getenv("DATABASE_URL")
+	if dbURL == "" {
+		log.Fatal("DATABASE_URL environment variable is required")
+	}
+
+	ctx := context.Background()
+	pool, err := pgxpool.New(ctx, dbURL)
+	if err != nil {
+		log.Fatal("unable to create db pool:", err)
+	}
+	defer pool.Close()
+
+	if err := pool.Ping(ctx); err != nil {
+		log.Fatal("unable to connect to postgres:", err)
+	}
+
+	store := task.NewPostgresStore(pool)
+	if err := store.InitSchema(ctx); err != nil {
+		log.Fatal("unable to initialize schema:", err)
+	}
+
 	h := task.NewHandler(store)
 
 	mux := http.NewServeMux()
