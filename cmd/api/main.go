@@ -14,13 +14,10 @@ import (
 	"github.com/joho/godotenv"
 )
 
-func loggingMiddleware(next http.Handler) http.Handler {
-	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		start := time.Now()
-		log.Printf("[LOG] --> Started %s %s", r.Method, r.URL.Path)
-		next.ServeHTTP(w, r)
-		log.Printf("[LOG] <-- Finished %s %s in %v", r.Method, r.URL.Path, time.Since(start))
-	})
+type application struct {
+	taskHandler *task.Handler
+	authHandler *auth.Handler
+	jwtSecret   string
 }
 
 func main() {
@@ -28,6 +25,10 @@ func main() {
 	dbURL := os.Getenv("DATABASE_URL")
 	if dbURL == "" {
 		log.Fatal("DATABASE_URL environment variable is required")
+	}
+	jwtSecret := os.Getenv("JWT_SECRET")
+	if jwtSecret == "" {
+		log.Fatal("JWT_SECRET environment variable is required")
 	}
 
 	ctx := context.Background()
@@ -41,27 +42,28 @@ func main() {
 		log.Fatal("unable to connect to postgres:", err)
 	}
 
-	store := task.NewPostgresStore(pool)
-	if err := store.InitSchema(ctx); err != nil {
-		log.Fatal("unable to initialize schema:", err)
+	taskStore := task.NewPostgresStore(pool)
+	if err := taskStore.InitSchema(ctx); err != nil {
+		log.Fatal("unable to initialize task schema:", err)
+	}
+	taskHandler := task.NewHandler(taskStore)
+
+	authStore := auth.NewStore(pool)
+	if err := authStore.InitSchema(ctx); err != nil {
+		log.Fatal("unable to initialize auth schema:", err)
+	}
+	authHandler := auth.NewHandler(authStore, jwtSecret)
+	
+	app := &application{
+		taskHandler: taskHandler,
+		authHandler: authHandler,
+		jwtSecret:   jwtSecret,
 	}
 
-	h := task.NewHandler(store)
-
-	mux := http.NewServeMux()
-	
-	mux.HandleFunc("GET /tasks", h.ListTasks)
-	mux.HandleFunc("GET /tasks/{id}", h.GetTask)
-
-	mux.Handle("POST /tasks", auth.Authenticate(http.HandlerFunc(h.CreateTask)))
-	mux.Handle("PATCH /tasks/{id}", auth.Authenticate(http.HandlerFunc(h.UpdateTask)))
-	mux.Handle("DELETE /tasks/{id}", auth.Authenticate(http.HandlerFunc(h.DeleteTask)))
-
 	PORT := 8080
-
 	srv := &http.Server{
 		Addr: fmt.Sprintf(":%v", PORT),
-		Handler: loggingMiddleware(mux),
+		Handler: app.routes(),
 		ReadTimeout: 5 * time.Second,
 		WriteTimeout: 10 * time.Second,
 	}

@@ -31,7 +31,7 @@ func (s *PostgresStore) InitSchema(ctx context.Context) error {
 	_, err := s.pool.Exec(ctx, query)
 
 	if err != nil {
-		return fmt.Errorf("InitSchema: %w", err)
+		return fmt.Errorf("Tasks InitSchema: %w", err)
 	}
 	return nil
 }

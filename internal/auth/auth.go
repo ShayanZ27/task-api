@@ -2,20 +2,66 @@ package auth
 
 import (
 	"context"
+	"errors"
+	"fmt"
 	"net/http"
 	"strings"
 	"tasks-apis/internal/httpx"
+	"time"
+
+	"github.com/golang-jwt/jwt/v5"
 )
 
 type User struct {
-    ID   string
-    Role string
+    ID 				string			`json:"id"`
+	Email 			string			`json:"email"`
+	PasswordHash 	string			`json:"-"`
+    Role 			string			`json:"role"`
 }
 
-var tokens = map[string]User{
-    "alice-token": {ID: "user-1", Role: "user"},
-    "bob-token":   {ID: "user-2", Role: "user"},
-    "admin-token": {ID: "admin-1", Role: "admin"},
+var ErrEmailExists = errors.New("email already registered")
+var ErrInvalidCredentials = errors.New("invalid email or password")
+
+type Claims struct {
+    UserID string `json:"user_id"`
+    Role   string `json:"role"`
+    jwt.RegisteredClaims
+}
+
+func GenerateToken(secret string, user User) (string, error) {
+	now := time.Now()
+	claims := Claims {
+		UserID: user.ID,
+		Role: user.Role,
+		RegisteredClaims: jwt.RegisteredClaims{
+			IssuedAt: jwt.NewNumericDate(now),
+			ExpiresAt: jwt.NewNumericDate(now.Add(24 * time.Hour)),
+		},
+	}
+
+	token := jwt.NewWithClaims(jwt.SigningMethodHS256, claims)
+	return token.SignedString([]byte(secret))
+}
+
+func ParseToken(secret, tokenStr string) (User, error) {
+	var claims Claims
+	_, err := jwt.ParseWithClaims(
+		tokenStr,
+		&claims,
+		func(t *jwt.Token) (any, error) {
+			return []byte(secret), nil
+		},
+		jwt.WithValidMethods([]string{jwt.SigningMethodHS256.Alg()}),
+	)
+
+	if err != nil {
+		return User{}, fmt.Errorf("parse token: %w", err)
+	}
+
+	return User{
+		ID: claims.UserID,
+		Role: claims.Role,
+	}, nil
 }
 
 type ctxKey string
@@ -26,18 +72,24 @@ func UserFromContext(ctx context.Context) (User, bool) {
 	return u, ok
 }
 
-func Authenticate(next http.Handler) http.Handler {
-	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		header := r.Header.Get("Authorization")
-		token, found := strings.CutPrefix(header, "Bearer ")
-		user, ok := tokens[token]
+func Authenticate(secret string) func(http.Handler) http.Handler {
+	return func (next http.Handler) http.Handler {
+		return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			header := r.Header.Get("Authorization")
+			token, found := strings.CutPrefix(header, "Bearer ")
+			if !found {
+				httpx.WriteError(w, http.StatusUnauthorized, "unauthorised")
+				return
+			}
 
-		if !found || !ok {
-			httpx.WriteError(w, http.StatusUnauthorized, "unauthorised")
-			return
-		}
+			user, err := ParseToken(secret, token)
+			if err != nil {
+				httpx.WriteError(w, http.StatusUnauthorized, "unauthorised")
+				return
+			}
 
-		ctx := context.WithValue(r.Context(), userKey, user)
-		next.ServeHTTP(w, r.WithContext(ctx))
-	})
+			ctx := context.WithValue(r.Context(), userKey, user)
+			next.ServeHTTP(w, r.WithContext(ctx))
+		})
+	}
 }
